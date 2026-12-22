@@ -28,4 +28,8 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --de
     && rustup component add rustfmt \
     && chmod -R a+w ${RUSTUP_HOME} ${CARGO_HOME}
 
+# Default git identity for commits made in this devcontainer (override as needed)
+RUN git config --system user.name "Saravanakumar Periyaswamy" \
+    && git config --system user.email "saravan@outlook.com"
+
 RUN curl -fsSL https://opencode.ai/install | bash

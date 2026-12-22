@@ -3,9 +3,9 @@
   "short_name": "pdfforge-pwa",
   "icons": [],
   "lang": "en-US",
-  "id": "/index.html",
+  "id": "./index.html",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "white",
-  "theme_color": "white"
+  "background_color": "#f6f6f7",
+  "theme_color": "#f6f6f7"
 }

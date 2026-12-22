@@ -1,4 +1,4 @@
-var cacheName = 'pdfforge-pwa-v2';
+var cacheName = 'pdfforge-pwa-v3';
 var filesToCache = [
   './',
   './index.html',
@@ -31,7 +31,8 @@ self.addEventListener('fetch', function (e) {
     e.request.mode === 'navigate' ||
     url.pathname.endsWith('.js') ||
     url.pathname.endsWith('.wasm') ||
-    url.pathname.endsWith('.html');
+    url.pathname.endsWith('.html') ||
+    url.pathname.endsWith('.json');
 
   if (isAppAsset) {
     e.respondWith((async function () {

@@ -378,14 +378,17 @@ impl PdfForgeApp {
 
     #[cfg(target_arch = "wasm32")]
     fn handle_merged_output(&mut self, bytes: Vec<u8>) {
-        // Trigger browser download
+        // Trigger browser download (or open preview tab on iOS Safari)
+        let size = friendly_size(bytes.len());
         match trigger_download(&self.last_output_name, &bytes) {
-            Ok(()) => {
+            Ok(true) => {
                 self.status = format!(
-                    "Downloaded {} ({} bytes).",
-                    self.last_output_name,
-                    bytes.len()
+                    "Opened {} ({}). Use Share → Save to Files.",
+                    self.last_output_name, size
                 );
+            }
+            Ok(false) => {
+                self.status = format!("Downloaded {} ({}).", self.last_output_name, size);
             }
             Err(e) => {
                 self.status = format!("Failed to download: {}", e);
@@ -456,76 +459,120 @@ impl eframe::App for PdfForgeApp {
         let muted = egui::Color32::from_rgb(108, 108, 112);
         let accent = egui::Color32::from_rgb(0, 122, 255);
 
+        let screen = ctx.screen_rect();
+        let is_compact = screen.width() < 600.0;
+        let is_short = screen.height() < 500.0;
+        let margin_x = if is_compact { 12.0 } else { 20.0 };
+        let btn_h = if is_compact { 38.0 } else { 28.0 };
+        let files_label = format!(
+            "{} file{}",
+            self.items.len(),
+            if self.items.len() == 1 { "" } else { "s" }
+        );
+
+        let paint_doc_icon = |ui: &mut egui::Ui| {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::hover());
+            ui.painter().rect_filled(
+                rect,
+                egui::Rounding::same(7.0),
+                egui::Color32::from_rgb(235, 242, 255),
+            );
+            ui.painter().rect_stroke(
+                rect,
+                egui::Rounding::same(7.0),
+                egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(196, 214, 242)),
+            );
+            // simple document mark
+            let doc =
+                egui::Rect::from_min_size(rect.min + egui::vec2(8.0, 6.0), egui::vec2(12.0, 16.0));
+            ui.painter().rect_filled(
+                doc,
+                egui::Rounding::same(2.0),
+                egui::Color32::from_rgb(66, 133, 244),
+            );
+            let fold = egui::pos2(doc.right() - 4.0, doc.top());
+            ui.painter().add(egui::Shape::convex_polygon(
+                vec![
+                    fold,
+                    egui::pos2(doc.right(), doc.top() + 4.0),
+                    egui::pos2(doc.right() - 4.0, doc.top() + 4.0),
+                ],
+                egui::Color32::from_rgb(190, 214, 255),
+                egui::Stroke::NONE,
+            ));
+        };
+
         // Header
         egui::TopBottomPanel::top("top_panel")
             .frame(
                 egui::Frame::none()
                     .fill(panel_fill)
-                    .inner_margin(egui::Margin::symmetric(20.0, 12.0))
+                    .inner_margin(egui::Margin::symmetric(
+                        margin_x,
+                        if is_compact || is_short { 10.0 } else { 12.0 },
+                    ))
                     .stroke(egui::Stroke::new(1.0_f32, stroke)),
             )
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    let (rect, _) =
-                        ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::hover());
-                    ui.painter().rect_filled(
-                        rect,
-                        egui::Rounding::same(7.0),
-                        egui::Color32::from_rgb(235, 242, 255),
-                    );
-                    ui.painter().rect_stroke(
-                        rect,
-                        egui::Rounding::same(7.0),
-                        egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(196, 214, 242)),
-                    );
-                    // simple document mark
-                    let doc = egui::Rect::from_min_size(
-                        rect.min + egui::vec2(8.0, 6.0),
-                        egui::vec2(12.0, 16.0),
-                    );
-                    ui.painter().rect_filled(
-                        doc,
-                        egui::Rounding::same(2.0),
-                        egui::Color32::from_rgb(66, 133, 244),
-                    );
-                    let fold = egui::pos2(doc.right() - 4.0, doc.top());
-                    ui.painter().add(egui::Shape::convex_polygon(
-                        vec![
-                            fold,
-                            egui::pos2(doc.right(), doc.top() + 4.0),
-                            egui::pos2(doc.right() - 4.0, doc.top() + 4.0),
-                        ],
-                        egui::Color32::from_rgb(190, 214, 255),
-                        egui::Stroke::NONE,
-                    ));
-
-                    ui.add_space(8.0);
+                if is_compact {
                     ui.vertical(|ui| {
-                        ui.label(
-                            egui::RichText::new("PDFForge")
-                                .size(26.0)
-                                .strong()
-                                .color(text),
-                        );
-                        ui.label(
-                            egui::RichText::new("Merge PDFs and images into a single document.")
+                        ui.horizontal(|ui| {
+                            paint_doc_icon(ui);
+                            ui.add_space(6.0);
+                            ui.label(
+                                egui::RichText::new("PDFForge")
+                                    .size(22.0)
+                                    .strong()
+                                    .color(text),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.label(
+                                        egui::RichText::new(&files_label).size(14.0).color(muted),
+                                    );
+                                },
+                            );
+                        });
+                        if !is_short {
+                            ui.add_space(4.0);
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(
+                                        "Merge PDFs and images into a single document.",
+                                    )
+                                    .size(13.5)
+                                    .color(muted),
+                                )
+                                .wrap(),
+                            );
+                        }
+                    });
+                } else {
+                    ui.horizontal(|ui| {
+                        paint_doc_icon(ui);
+                        ui.add_space(8.0);
+                        ui.vertical(|ui| {
+                            ui.label(
+                                egui::RichText::new("PDFForge")
+                                    .size(26.0)
+                                    .strong()
+                                    .color(text),
+                            );
+                            ui.label(
+                                egui::RichText::new(
+                                    "Merge PDFs and images into a single document.",
+                                )
                                 .size(16.0)
                                 .color(muted),
-                        );
-                    });
+                            );
+                        });
 
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(
-                            egui::RichText::new(format!(
-                                "{} file{}",
-                                self.items.len(),
-                                if self.items.len() == 1 { "" } else { "s" }
-                            ))
-                            .size(16.0)
-                            .color(muted),
-                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(egui::RichText::new(&files_label).size(16.0).color(muted));
+                        });
                     });
-                });
+                }
             });
 
         // Output + status
@@ -533,83 +580,112 @@ impl eframe::App for PdfForgeApp {
             .frame(
                 egui::Frame::none()
                     .fill(panel_fill)
-                    .inner_margin(egui::Margin::symmetric(20.0, 10.0))
+                    .inner_margin(egui::Margin::symmetric(margin_x, 10.0))
                     .stroke(egui::Stroke::new(1.0_f32, stroke)),
             )
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
+                let make_merge_btn = |label: String, enabled: bool, min_size: egui::Vec2| {
+                    egui::Button::new(egui::RichText::new(label).size(16.0).strong().color(
+                        if enabled {
+                            egui::Color32::WHITE
+                        } else {
+                            egui::Color32::from_rgb(120, 120, 120)
+                        },
+                    ))
+                    .fill(if enabled {
+                        accent
+                    } else {
+                        egui::Color32::from_rgb(226, 226, 228)
+                    })
+                    .stroke(egui::Stroke::new(
+                        1.0_f32,
+                        if enabled {
+                            egui::Color32::from_rgb(0, 98, 204)
+                        } else {
+                            egui::Color32::from_rgb(205, 205, 207)
+                        },
+                    ))
+                    .min_size(min_size)
+                    .rounding(egui::Rounding::same(7.0))
+                };
+
+                let mut merge_clicked = false;
+                let enabled = !self.busy && !self.items.is_empty();
+
+                if is_compact {
                     ui.label(
                         egui::RichText::new("Output filename")
-                            .size(16.0)
+                            .size(13.5)
                             .color(muted),
                     );
-                    ui.add_space(8.0);
-                    let out_resp = ui.add(
+                    ui.add_space(4.0);
+                    let input_margin = egui::vec2(10.0, 8.0);
+                    let input_w = (ui.available_width() - input_margin.x * 2.0).max(80.0);
+                    ui.add(
                         egui::TextEdit::singleline(&mut self.last_output_name)
-                            .desired_width(260.0)
+                            .desired_width(input_w)
+                            .margin(input_margin)
                             .hint_text("merged.pdf")
                             .font(egui::TextStyle::Body),
                     );
-                    let _ = out_resp;
-
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let merge_label = if self.busy { "Merging..." } else { "Merge PDF" };
-                        let enabled = !self.busy && !self.items.is_empty();
-                        let merge_btn = egui::Button::new(
-                            egui::RichText::new(merge_label).size(16.0).strong().color(
-                                if enabled {
-                                    egui::Color32::WHITE
-                                } else {
-                                    egui::Color32::from_rgb(120, 120, 120)
-                                },
-                            ),
-                        )
-                        .fill(if enabled {
-                            accent
-                        } else {
-                            egui::Color32::from_rgb(226, 226, 228)
-                        })
-                        .stroke(egui::Stroke::new(
-                            1.0_f32,
-                            if enabled {
-                                egui::Color32::from_rgb(0, 98, 204)
-                            } else {
-                                egui::Color32::from_rgb(205, 205, 207)
-                            },
-                        ))
-                        .min_size(egui::vec2(120.0, 34.0))
-                        .rounding(egui::Rounding::same(7.0));
-
-                        let merge_clicked = ui.add_enabled(enabled, merge_btn).clicked();
+                    ui.add_space(8.0);
+                    let merge_label = if self.busy {
+                        "Merging...".to_owned()
+                    } else if self.items.is_empty() {
+                        "Merge PDF".to_owned()
+                    } else {
+                        format!("Merge PDF ({})", self.items.len())
+                    };
+                    let btn_size = egui::vec2(ui.available_width(), 44.0);
+                    merge_clicked = ui
+                        .add_enabled(enabled, make_merge_btn(merge_label, enabled, btn_size))
+                        .clicked();
+                } else {
+                    ui.horizontal(|ui| {
                         ui.label(
-                            egui::RichText::new(format!(
-                                "{} file{}",
-                                self.items.len(),
-                                if self.items.len() == 1 { "" } else { "s" }
-                            ))
-                            .size(16.0)
-                            .color(muted),
+                            egui::RichText::new("Output filename")
+                                .size(16.0)
+                                .color(muted),
                         );
                         ui.add_space(8.0);
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.last_output_name)
+                                .desired_width(260.0)
+                                .hint_text("merged.pdf")
+                                .font(egui::TextStyle::Body),
+                        );
 
-                        if merge_clicked {
-                            let trimmed = self.last_output_name.trim().to_owned();
-                            if trimmed.is_empty() {
-                                self.last_output_name = "merged.pdf".to_owned();
-                            } else if !trimmed.to_lowercase().ends_with(".pdf") {
-                                self.last_output_name = format!("{}.pdf", trimmed);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let merge_label = if self.busy {
+                                "Merging...".to_owned()
                             } else {
-                                self.last_output_name = trimmed;
-                            }
-                            self.start_merge(ctx);
-                        }
+                                "Merge PDF".to_owned()
+                            };
+                            let merge_btn =
+                                make_merge_btn(merge_label, enabled, egui::vec2(120.0, 34.0));
+                            merge_clicked = ui.add_enabled(enabled, merge_btn).clicked();
+                            ui.label(egui::RichText::new(&files_label).size(16.0).color(muted));
+                            ui.add_space(8.0);
+                        });
                     });
-                });
+                }
+
+                if merge_clicked {
+                    let trimmed = self.last_output_name.trim().to_owned();
+                    if trimmed.is_empty() {
+                        self.last_output_name = "merged.pdf".to_owned();
+                    } else if !trimmed.to_lowercase().ends_with(".pdf") {
+                        self.last_output_name = format!("{}.pdf", trimmed);
+                    } else {
+                        self.last_output_name = trimmed;
+                    }
+                    self.start_merge(ctx);
+                }
 
                 ui.add_space(8.0);
                 ui.separator();
                 ui.add_space(6.0);
-                ui.horizontal(|ui| {
+                ui.horizontal_top(|ui| {
                     let dot = if self.busy {
                         egui::Color32::from_rgb(245, 159, 10)
                     } else if self.status.to_lowercase().contains("fail")
@@ -620,13 +696,18 @@ impl eframe::App for PdfForgeApp {
                     } else {
                         egui::Color32::from_rgb(52, 199, 89)
                     };
-                    let (r, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+                    let status_size = if is_compact { 13.5 } else { 16.0 };
+                    let (r, _) =
+                        ui.allocate_exact_size(egui::vec2(8.0, status_size), egui::Sense::hover());
                     ui.painter().circle_filled(r.center(), 4.0, dot);
-                    ui.add_space(8.0);
-                    ui.label(
-                        egui::RichText::new(&self.status)
-                            .size(16.0)
-                            .color(egui::Color32::from_rgb(72, 72, 74)),
+                    ui.add_space(6.0);
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(&self.status)
+                                .size(status_size)
+                                .color(egui::Color32::from_rgb(72, 72, 74)),
+                        )
+                        .wrap(),
                     );
                 });
             });
@@ -636,7 +717,10 @@ impl eframe::App for PdfForgeApp {
             .frame(
                 egui::Frame::none()
                     .fill(panel_fill)
-                    .inner_margin(egui::Margin::symmetric(20.0, 14.0)),
+                    .inner_margin(egui::Margin::symmetric(
+                        margin_x,
+                        if is_compact || is_short { 10.0 } else { 14.0 },
+                    )),
             )
             .show(ctx, |ui| {
                 let mut remove_index: Option<usize> = None;
@@ -653,29 +737,29 @@ impl eframe::App for PdfForgeApp {
                             .color(text),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .add_enabled(
-                                !self.busy,
-                                egui::Button::new(egui::RichText::new("Add files...").size(16.0)),
-                            )
-                            .clicked()
-                        {
+                        let add_btn =
+                            egui::Button::new(egui::RichText::new("Add files...").size(15.5))
+                                .min_size(egui::vec2(0.0, btn_h));
+                        if ui.add_enabled(!self.busy, add_btn).clicked() {
                             add_clicked = true;
                         }
-                        ui.add_space(8.0);
-                        ui.label(
-                            egui::RichText::new("Drag files to reorder")
-                                .size(16.0)
-                                .color(muted),
-                        );
+                        if !is_compact {
+                            ui.add_space(8.0);
+                            ui.label(
+                                egui::RichText::new("Drag files to reorder")
+                                    .size(16.0)
+                                    .color(muted),
+                            );
+                        }
                     });
                 });
                 ui.add_space(8.0);
 
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
+                    let btn_font = if is_compact { 14.5 } else { 16.0 };
                     let small = |label: &str| {
-                        egui::Button::new(egui::RichText::new(label).size(16.0))
-                            .min_size(egui::vec2(0.0, 28.0))
+                        egui::Button::new(egui::RichText::new(label).size(btn_font))
+                            .min_size(egui::vec2(0.0, btn_h))
                     };
                     if ui
                         .add_enabled(!self.busy && selected.is_some(), small("Remove"))
@@ -685,27 +769,40 @@ impl eframe::App for PdfForgeApp {
                             remove_index = Some(i);
                         }
                     }
+                    let up_label = if is_compact { "Up" } else { "Move up" };
                     if ui
-                        .add_enabled(!self.busy && selected.is_some(), small("Move up"))
+                        .add_enabled(!self.busy && selected.is_some(), small(up_label))
                         .clicked()
                     {
                         move_up_clicked = true;
                     }
+                    let down_label = if is_compact { "Down" } else { "Move down" };
                     if ui
-                        .add_enabled(!self.busy && selected.is_some(), small("Move down"))
+                        .add_enabled(!self.busy && selected.is_some(), small(down_label))
                         .clicked()
                     {
                         move_down_clicked = true;
                     }
-                    ui.add_space(4.0);
+                    if !is_compact {
+                        ui.add_space(4.0);
+                    }
+                    let clear_label = if is_compact { "Clear" } else { "Clear all" };
                     if ui
-                        .add_enabled(!self.busy && !self.items.is_empty(), small("Clear all"))
+                        .add_enabled(!self.busy && !self.items.is_empty(), small(clear_label))
                         .clicked()
                     {
                         clear_clicked = true;
                     }
                 });
-                ui.add_space(10.0);
+                if is_compact && self.items.len() > 1 {
+                    ui.add_space(4.0);
+                    ui.label(
+                        egui::RichText::new("Drag the left handle to reorder")
+                            .size(12.5)
+                            .color(muted),
+                    );
+                }
+                ui.add_space(if is_compact { 8.0 } else { 10.0 });
 
                 let frame = egui::Frame::none()
                     .fill(egui::Color32::from_rgb(255, 255, 255))
@@ -714,9 +811,10 @@ impl eframe::App for PdfForgeApp {
                     .inner_margin(egui::Margin::same(0.0));
                 frame.show(ui, |ui| {
                     if self.items.is_empty() {
+                        let min_h = if is_short { 140.0 } else { 200.0 };
                         let desired = egui::vec2(
                             ui.available_width(),
-                            (ui.available_height() - 8.0).max(220.0),
+                            (ui.available_height() - 8.0).max(min_h),
                         );
                         let (rect, response) =
                             ui.allocate_exact_size(desired, egui::Sense::click());
@@ -732,10 +830,59 @@ impl eframe::App for PdfForgeApp {
                             egui::Rounding::same(10.0),
                             egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(214, 214, 216)),
                         );
-                        let center = rect.center();
+
+                        let title_text = if is_compact {
+                            "Tap to add PDFs or images"
+                        } else {
+                            "Drop files here to get started"
+                        };
+                        let subtitle_text = if is_compact {
+                            "Files stay on your device"
+                        } else {
+                            "Click to browse files"
+                        };
+                        let formats_text = "Supported formats: PDF, JPG, PNG, GIF, BMP, TIFF, WebP";
+
+                        let max_text_w = (rect.width() - 32.0).max(120.0);
+                        let title_galley = ui.painter().layout(
+                            title_text.to_owned(),
+                            egui::FontId::new(
+                                if is_compact { 16.0 } else { 17.0 },
+                                egui::FontFamily::Name("app-sans-bold".into()),
+                            ),
+                            egui::Color32::from_rgb(44, 44, 46),
+                            max_text_w,
+                        );
+                        let subtitle_galley = ui.painter().layout(
+                            subtitle_text.to_owned(),
+                            egui::FontId::new(14.0, egui::FontFamily::Proportional),
+                            muted,
+                            max_text_w,
+                        );
+                        let formats_galley = ui.painter().layout(
+                            formats_text.to_owned(),
+                            egui::FontId::new(
+                                if is_compact { 12.5 } else { 13.0 },
+                                egui::FontFamily::Proportional,
+                            ),
+                            egui::Color32::from_rgb(130, 130, 134),
+                            max_text_w,
+                        );
+
+                        let icon_size = 34.0_f32;
+                        let total_h = icon_size
+                            + 16.0
+                            + title_galley.size().y
+                            + 6.0
+                            + subtitle_galley.size().y
+                            + 12.0
+                            + formats_galley.size().y;
+                        let mut y = rect.center().y - total_h * 0.5;
+                        let cx = rect.center().x;
+
                         let icon_rect = egui::Rect::from_center_size(
-                            egui::pos2(center.x, center.y - 34.0),
-                            egui::vec2(34.0, 34.0),
+                            egui::pos2(cx, y + icon_size * 0.5),
+                            egui::vec2(icon_size, icon_size),
                         );
                         ui.painter().rect_stroke(
                             icon_rect,
@@ -743,116 +890,173 @@ impl eframe::App for PdfForgeApp {
                             egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(185, 185, 190)),
                         );
                         ui.painter().arrow(
-                            egui::pos2(center.x, center.y - 24.0),
+                            egui::pos2(cx, icon_rect.center().y + 10.0),
                             egui::vec2(0.0, -16.0),
                             egui::Stroke::new(1.8_f32, egui::Color32::from_rgb(120, 120, 125)),
                         );
                         ui.painter().line_segment(
                             [
-                                egui::pos2(center.x - 8.0, center.y - 26.0),
-                                egui::pos2(center.x + 8.0, center.y - 26.0),
+                                egui::pos2(cx - 8.0, icon_rect.center().y + 8.0),
+                                egui::pos2(cx + 8.0, icon_rect.center().y + 8.0),
                             ],
                             egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(140, 140, 145)),
                         );
-                        ui.painter().text(
-                            egui::pos2(center.x, center.y + 4.0),
-                            egui::Align2::CENTER_CENTER,
-                            "Drop files here to get started",
-                            egui::FontId::new(17.0, egui::FontFamily::Name("app-sans-bold".into())),
+                        y += icon_size + 16.0;
+
+                        let title_size = title_galley.size();
+                        ui.painter().galley(
+                            egui::pos2(cx - title_size.x * 0.5, y),
+                            title_galley,
                             egui::Color32::from_rgb(44, 44, 46),
                         );
-                        ui.painter().text(
-                            egui::pos2(center.x, center.y + 26.0),
-                            egui::Align2::CENTER_CENTER,
-                            "Click to browse files",
-                            egui::FontId::new(14.0, egui::FontFamily::Proportional),
+                        y += title_size.y + 6.0;
+
+                        let subtitle_size = subtitle_galley.size();
+                        ui.painter().galley(
+                            egui::pos2(cx - subtitle_size.x * 0.5, y),
+                            subtitle_galley,
                             muted,
                         );
-                        ui.painter().text(
-                            egui::pos2(center.x, center.y + 52.0),
-                            egui::Align2::CENTER_CENTER,
-                            "Supported formats: PDF, JPG, PNG, GIF, BMP, TIFF, WebP",
-                            egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                        y += subtitle_size.y + 12.0;
+
+                        let formats_size = formats_galley.size();
+                        ui.painter().galley(
+                            egui::pos2(cx - formats_size.x * 0.5, y),
+                            formats_galley,
                             egui::Color32::from_rgb(130, 130, 134),
                         );
+
                         if response.clicked() && !self.busy {
                             add_clicked = true;
                         }
                     } else {
-                        // Shared column layout for header + rows so values line up.
+                        // Shared desktop column layout for header + rows so values line up.
                         let handle_w = 32.0_f32;
                         let num_w = 48.0_f32;
                         let type_w = 92.0_f32;
                         let size_w = 112.0_f32;
                         let col_gap = 12.0_f32;
                         let row_margin_x = 14.0_f32;
-                        let row_w = (ui.available_width() - 2.0).max(320.0);
-                        let name_w = (row_w
-                            - (row_margin_x * 2.0)
-                            - handle_w
-                            - num_w
-                            - type_w
-                            - size_w
-                            - (col_gap * 4.0))
-                            .max(160.0);
 
-                        egui::Frame::none()
-                            .fill(egui::Color32::from_rgb(250, 250, 251))
-                            .inner_margin(egui::Margin::symmetric(row_margin_x, 10.0))
-                            .show(ui, |ui| {
-                                ui.spacing_mut().item_spacing.x = col_gap;
-                                ui.horizontal(|ui| {
-                                    ui.add_sized(
-                                        [handle_w, 20.0],
-                                        egui::Label::new(egui::RichText::new("").size(11.0)),
-                                    );
-                                    ui.add_sized(
-                                        [num_w, 20.0],
-                                        egui::Label::new(
-                                            egui::RichText::new("#")
-                                                .size(13.5)
-                                                .color(muted)
-                                                .strong(),
-                                        ),
-                                    );
-                                    ui.add_sized(
-                                        [name_w, 20.0],
-                                        egui::Label::new(
-                                            egui::RichText::new("Name")
-                                                .size(13.5)
-                                                .color(muted)
-                                                .strong(),
-                                        ),
-                                    );
-                                    ui.add_sized(
-                                        [type_w, 20.0],
-                                        egui::Label::new(
-                                            egui::RichText::new("Type")
-                                                .size(13.5)
-                                                .color(muted)
-                                                .strong(),
-                                        ),
-                                    );
-                                    ui.add_sized(
-                                        [size_w, 20.0],
-                                        egui::Label::new(
-                                            egui::RichText::new("Size")
-                                                .size(13.5)
-                                                .color(muted)
-                                                .strong(),
-                                        ),
-                                    );
+                        if !is_compact {
+                            let row_w = (ui.available_width() - 2.0).max(320.0);
+                            let name_w = (row_w
+                                - (row_margin_x * 2.0)
+                                - handle_w
+                                - num_w
+                                - type_w
+                                - size_w
+                                - (col_gap * 4.0))
+                                .max(160.0);
+
+                            egui::Frame::none()
+                                .fill(egui::Color32::from_rgb(250, 250, 251))
+                                .inner_margin(egui::Margin::symmetric(row_margin_x, 10.0))
+                                .show(ui, |ui| {
+                                    ui.spacing_mut().item_spacing.x = col_gap;
+                                    ui.horizontal(|ui| {
+                                        ui.add_sized(
+                                            [handle_w, 20.0],
+                                            egui::Label::new(egui::RichText::new("").size(11.0)),
+                                        );
+                                        ui.add_sized(
+                                            [num_w, 20.0],
+                                            egui::Label::new(
+                                                egui::RichText::new("#")
+                                                    .size(13.5)
+                                                    .color(muted)
+                                                    .strong(),
+                                            ),
+                                        );
+                                        ui.add_sized(
+                                            [name_w, 20.0],
+                                            egui::Label::new(
+                                                egui::RichText::new("Name")
+                                                    .size(13.5)
+                                                    .color(muted)
+                                                    .strong(),
+                                            ),
+                                        );
+                                        ui.add_sized(
+                                            [type_w, 20.0],
+                                            egui::Label::new(
+                                                egui::RichText::new("Type")
+                                                    .size(13.5)
+                                                    .color(muted)
+                                                    .strong(),
+                                            ),
+                                        );
+                                        ui.add_sized(
+                                            [size_w, 20.0],
+                                            egui::Label::new(
+                                                egui::RichText::new("Size")
+                                                    .size(13.5)
+                                                    .color(muted)
+                                                    .strong(),
+                                            ),
+                                        );
+                                    });
                                 });
-                            });
-                        ui.separator();
+                            ui.separator();
+                        }
 
                         egui::ScrollArea::vertical()
                             .auto_shrink([false; 2])
                             .show(ui, |ui| {
                                 let mut to_select: Option<usize> = selected;
                                 let mut hover_target: Option<(usize, bool)> = None; // (index, insert_after)
-                                let pointer = ui.ctx().pointer_hover_pos();
+                                let pointer = ui
+                                    .input(|inp| {
+                                        inp.pointer
+                                            .interact_pos()
+                                            .or_else(|| inp.pointer.latest_pos())
+                                    })
+                                    .or_else(|| ui.ctx().pointer_hover_pos());
                                 let released = ui.input(|inp| inp.pointer.any_released());
+
+                                let draw_drag_handle =
+                                    |ui: &mut egui::Ui,
+                                     size: egui::Vec2,
+                                     is_drag_source: bool,
+                                     idx: usize,
+                                     drag_row: &mut Option<usize>,
+                                     to_select: &mut Option<usize>| {
+                                        let (handle_rect, handle_resp) = ui.allocate_exact_size(
+                                            size,
+                                            egui::Sense::click_and_drag(),
+                                        );
+                                        let handle_color = if handle_resp.hovered()
+                                            || handle_resp.dragged()
+                                            || is_drag_source
+                                        {
+                                            egui::Color32::from_rgb(85, 85, 90)
+                                        } else {
+                                            egui::Color32::from_rgb(150, 150, 155)
+                                        };
+                                        for dy in [-4.5_f32, 0.0_f32, 4.5_f32] {
+                                            let y = handle_rect.center().y + dy;
+                                            let inset = if is_compact { 9.0 } else { 7.0 };
+                                            ui.painter().line_segment(
+                                                [
+                                                    egui::pos2(handle_rect.left() + inset, y),
+                                                    egui::pos2(handle_rect.right() - inset, y),
+                                                ],
+                                                egui::Stroke::new(1.6_f32, handle_color),
+                                            );
+                                        }
+                                        if handle_resp.hovered() {
+                                            ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                                        }
+                                        if handle_resp.drag_started() {
+                                            *drag_row = Some(idx);
+                                            *to_select = Some(idx);
+                                        }
+                                        if handle_resp.dragged() {
+                                            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                                        }
+                                        handle_resp.on_hover_text("Drag to reorder");
+                                        handle_rect
+                                    };
 
                                 for (i, item) in self.items.iter().enumerate() {
                                     let kind_label = match item.kind {
@@ -860,14 +1064,31 @@ impl eframe::App for PdfForgeApp {
                                         crate::merge::InputKind::Pdf => "PDF",
                                         crate::merge::InputKind::Unsupported => "File",
                                     };
+                                    let type_color = match item.kind {
+                                        crate::merge::InputKind::Pdf => {
+                                            egui::Color32::from_rgb(88, 86, 214)
+                                        }
+                                        crate::merge::InputKind::Image => {
+                                            egui::Color32::from_rgb(52, 131, 98)
+                                        }
+                                        crate::merge::InputKind::Unsupported => {
+                                            egui::Color32::from_rgb(180, 80, 80)
+                                        }
+                                    };
                                     let is_selected = selected == Some(i);
                                     let is_drag_source = self.drag_row == Some(i);
                                     let row_fill = if is_selected {
                                         egui::Color32::from_rgb(234, 243, 255)
                                     } else if is_drag_source {
-                                        egui::Color32::from_rgb(246, 248, 251)
+                                        egui::Color32::from_rgb(240, 244, 250)
                                     } else {
                                         egui::Color32::from_rgb(255, 255, 255)
+                                    };
+
+                                    let row_margin = if is_compact {
+                                        egui::Margin::symmetric(10.0, 8.0)
+                                    } else {
+                                        egui::Margin::symmetric(row_margin_x, 10.0)
                                     };
 
                                     let frame_resp = egui::Frame::none()
@@ -880,134 +1101,208 @@ impl eframe::App for PdfForgeApp {
                                         } else {
                                             egui::Stroke::NONE
                                         })
-                                        .inner_margin(egui::Margin::symmetric(row_margin_x, 10.0))
+                                        .inner_margin(row_margin)
                                         .show(ui, |ui| {
-                                            ui.spacing_mut().item_spacing.x = col_gap;
-                                            ui.horizontal(|ui| {
-                                                // Drag handle (drawn, no font glyph dependency)
-                                                let (handle_rect, handle_resp) = ui
-                                                    .allocate_exact_size(
-                                                        egui::vec2(handle_w, 22.0),
-                                                        egui::Sense::click_and_drag(),
+                                            if is_compact {
+                                                ui.spacing_mut().item_spacing.x = 10.0;
+                                                ui.horizontal(|ui| {
+                                                    let handle_rect = draw_drag_handle(
+                                                        ui,
+                                                        egui::vec2(36.0, 44.0),
+                                                        is_drag_source,
+                                                        i,
+                                                        &mut self.drag_row,
+                                                        &mut to_select,
                                                     );
-                                                let handle_color = if handle_resp.hovered()
-                                                    || handle_resp.dragged()
-                                                    || is_drag_source
-                                                {
-                                                    egui::Color32::from_rgb(85, 85, 90)
-                                                } else {
-                                                    egui::Color32::from_rgb(150, 150, 155)
-                                                };
-                                                for dy in [-4.0_f32, 0.0_f32, 4.0_f32] {
-                                                    let y = handle_rect.center().y + dy;
-                                                    ui.painter().line_segment(
-                                                        [
-                                                            egui::pos2(handle_rect.left() + 7.0, y),
-                                                            egui::pos2(
-                                                                handle_rect.right() - 7.0,
-                                                                y,
-                                                            ),
-                                                        ],
-                                                        egui::Stroke::new(1.6_f32, handle_color),
-                                                    );
-                                                }
-                                                if handle_resp.hovered() {
-                                                    ui.ctx()
-                                                        .set_cursor_icon(egui::CursorIcon::Grab);
-                                                }
-                                                if handle_resp.drag_started() {
-                                                    self.drag_row = Some(i);
-                                                    to_select = Some(i);
-                                                }
-                                                if handle_resp.dragged() {
-                                                    ui.ctx().set_cursor_icon(
-                                                        egui::CursorIcon::Grabbing,
-                                                    );
-                                                }
-                                                handle_resp.on_hover_text("Drag to reorder");
+                                                    let avail_w = ui.available_width().max(80.0);
+                                                    let max_chars =
+                                                        ((avail_w / 7.8) as usize).max(12);
+                                                    let shown_name =
+                                                        display_name(&item.name, max_chars);
+                                                    let hover_name =
+                                                        sanitize_display_text(&item.name);
 
-                                                ui.add_sized(
-                                                    [num_w, 20.0],
-                                                    egui::Label::new(
-                                                        egui::RichText::new(format!("{}", i + 1))
+                                                    let body_resp = ui
+                                                        .vertical(|ui| {
+                                                            ui.spacing_mut().item_spacing.y = 3.0;
+                                                            let name_resp = ui.add_sized(
+                                                                [avail_w, 20.0],
+                                                                egui::Label::new(
+                                                                    egui::RichText::new(shown_name)
+                                                                        .size(15.0)
+                                                                        .color(text),
+                                                                )
+                                                                .truncate()
+                                                                .sense(egui::Sense::click()),
+                                                            );
+                                                            if name_resp.clicked() {
+                                                                to_select = Some(i);
+                                                            }
+                                                            name_resp.on_hover_text(hover_name);
+
+                                                            ui.horizontal(|ui| {
+                                                                ui.spacing_mut().item_spacing.x =
+                                                                    6.0;
+                                                                ui.label(
+                                                                    egui::RichText::new(format!(
+                                                                        "#{}",
+                                                                        i + 1
+                                                                    ))
+                                                                    .size(13.0)
+                                                                    .color(muted),
+                                                                );
+                                                                ui.label(
+                                                                    egui::RichText::new("·")
+                                                                        .size(13.0)
+                                                                        .color(muted),
+                                                                );
+                                                                ui.label(
+                                                                    egui::RichText::new(kind_label)
+                                                                        .size(13.0)
+                                                                        .color(type_color),
+                                                                );
+                                                                ui.label(
+                                                                    egui::RichText::new("·")
+                                                                        .size(13.0)
+                                                                        .color(muted),
+                                                                );
+                                                                ui.label(
+                                                                    egui::RichText::new(
+                                                                        friendly_size(
+                                                                            item.bytes.len(),
+                                                                        ),
+                                                                    )
+                                                                    .size(13.0)
+                                                                    .color(muted),
+                                                                );
+                                                            });
+                                                        })
+                                                        .response;
+
+                                                    let tap_rect = egui::Rect::from_min_max(
+                                                        egui::pos2(
+                                                            handle_rect.right() + 4.0,
+                                                            body_resp.rect.top(),
+                                                        ),
+                                                        body_resp.rect.max,
+                                                    );
+                                                    if ui
+                                                        .interact(
+                                                            tap_rect,
+                                                            ui.id().with(("row_tap", i)),
+                                                            egui::Sense::click(),
+                                                        )
+                                                        .clicked()
+                                                    {
+                                                        to_select = Some(i);
+                                                    }
+                                                });
+                                            } else {
+                                                ui.spacing_mut().item_spacing.x = col_gap;
+                                                ui.horizontal(|ui| {
+                                                    draw_drag_handle(
+                                                        ui,
+                                                        egui::vec2(handle_w, 22.0),
+                                                        is_drag_source,
+                                                        i,
+                                                        &mut self.drag_row,
+                                                        &mut to_select,
+                                                    );
+
+                                                    ui.add_sized(
+                                                        [num_w, 20.0],
+                                                        egui::Label::new(
+                                                            egui::RichText::new(format!(
+                                                                "{}",
+                                                                i + 1
+                                                            ))
                                                             .size(16.0)
                                                             .color(muted),
-                                                    ),
-                                                );
+                                                        ),
+                                                    );
 
-                                                let name_w = (ui.available_width()
-                                                    - (type_w + size_w + col_gap * 2.0))
-                                                    .max(120.0);
-                                                let max_chars = ((name_w / 7.8) as usize).max(8);
-                                                let shown_name =
-                                                    display_name(&item.name, max_chars);
-                                                let hover_name = sanitize_display_text(&item.name);
-                                                let name_resp = ui.add_sized(
-                                                    [name_w, 20.0],
-                                                    egui::Label::new(
-                                                        egui::RichText::new(shown_name)
-                                                            .size(16.0)
-                                                            .color(text),
-                                                    )
-                                                    .truncate()
-                                                    .sense(egui::Sense::click()),
-                                                );
-                                                if name_resp.clicked() {
-                                                    to_select = Some(i);
-                                                }
-                                                name_resp.clone().on_hover_text(hover_name);
+                                                    let name_w = (ui.available_width()
+                                                        - (type_w + size_w + col_gap * 2.0))
+                                                        .max(120.0);
+                                                    let max_chars =
+                                                        ((name_w / 7.8) as usize).max(8);
+                                                    let shown_name =
+                                                        display_name(&item.name, max_chars);
+                                                    let hover_name =
+                                                        sanitize_display_text(&item.name);
+                                                    let name_resp = ui.add_sized(
+                                                        [name_w, 20.0],
+                                                        egui::Label::new(
+                                                            egui::RichText::new(shown_name)
+                                                                .size(16.0)
+                                                                .color(text),
+                                                        )
+                                                        .truncate()
+                                                        .sense(egui::Sense::click()),
+                                                    );
+                                                    if name_resp.clicked() {
+                                                        to_select = Some(i);
+                                                    }
+                                                    name_resp.on_hover_text(hover_name);
 
-                                                let type_color = match item.kind {
-                                                    crate::merge::InputKind::Pdf => {
-                                                        egui::Color32::from_rgb(88, 86, 214)
-                                                    }
-                                                    crate::merge::InputKind::Image => {
-                                                        egui::Color32::from_rgb(52, 131, 98)
-                                                    }
-                                                    crate::merge::InputKind::Unsupported => {
-                                                        egui::Color32::from_rgb(180, 80, 80)
-                                                    }
-                                                };
-                                                ui.add_sized(
-                                                    [type_w, 20.0],
-                                                    egui::Label::new(
-                                                        egui::RichText::new(kind_label)
+                                                    ui.add_sized(
+                                                        [type_w, 20.0],
+                                                        egui::Label::new(
+                                                            egui::RichText::new(kind_label)
+                                                                .size(16.0)
+                                                                .color(type_color),
+                                                        ),
+                                                    );
+                                                    ui.add_sized(
+                                                        [size_w, 20.0],
+                                                        egui::Label::new(
+                                                            egui::RichText::new(friendly_size(
+                                                                item.bytes.len(),
+                                                            ))
                                                             .size(16.0)
-                                                            .color(type_color),
-                                                    ),
-                                                );
-                                                ui.add_sized(
-                                                    [size_w, 20.0],
-                                                    egui::Label::new(
-                                                        egui::RichText::new(friendly_size(
-                                                            item.bytes.len(),
-                                                        ))
-                                                        .size(16.0)
-                                                        .color(muted),
-                                                    ),
-                                                );
-                                            });
+                                                            .color(muted),
+                                                        ),
+                                                    );
+                                                });
+                                            }
                                         });
 
                                     let row_rect = frame_resp.response.rect;
                                     if self.drag_row.is_some() {
                                         if let Some(pointer) = pointer {
-                                            // allow dropping near rows
-                                            let expanded = row_rect.expand2(egui::vec2(0.0, 2.0));
-                                            if expanded.contains(pointer) {
-                                                let insert_after = pointer.y >= row_rect.center().y;
+                                            // Allow dropping near rows, or above the first / below the last row.
+                                            let in_row = row_rect
+                                                .expand2(egui::vec2(0.0, 2.0))
+                                                .contains(pointer);
+                                            let in_list_x = pointer.x >= row_rect.left() - 12.0
+                                                && pointer.x <= row_rect.right() + 12.0;
+                                            let above_first =
+                                                i == 0 && in_list_x && pointer.y < row_rect.top();
+                                            let below_last = i + 1 == self.items.len()
+                                                && in_list_x
+                                                && pointer.y > row_rect.bottom();
+                                            if in_row || above_first || below_last {
+                                                let insert_after = if above_first {
+                                                    false
+                                                } else if below_last {
+                                                    true
+                                                } else {
+                                                    pointer.y >= row_rect.center().y
+                                                };
                                                 hover_target = Some((i, insert_after));
                                                 let y = if insert_after {
                                                     row_rect.bottom()
                                                 } else {
                                                     row_rect.top()
                                                 };
+                                                let line_w =
+                                                    if is_compact { 2.5_f32 } else { 2.0_f32 };
                                                 ui.painter().line_segment(
                                                     [
                                                         egui::pos2(row_rect.left() + 10.0, y),
                                                         egui::pos2(row_rect.right() - 10.0, y),
                                                     ],
-                                                    egui::Stroke::new(2.0_f32, accent),
+                                                    egui::Stroke::new(line_w, accent),
                                                 );
                                             }
                                         }
@@ -1115,7 +1410,8 @@ fn display_name(name: &str, max_chars: usize) -> String {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn trigger_download(filename: &str, bytes: &[u8]) -> Result<(), String> {
+fn trigger_download(filename: &str, bytes: &[u8]) -> Result<bool, String> {
+    use wasm_bindgen::closure::Closure;
     use wasm_bindgen::JsCast;
 
     let window = web_sys::window().ok_or("no window")?;
@@ -1134,18 +1430,42 @@ fn trigger_download(filename: &str, bytes: &[u8]) -> Result<(), String> {
     let url = web_sys::Url::create_object_url_with_blob(&blob)
         .map_err(|e| format!("url error: {:?}", e))?;
 
-    let a = document
-        .create_element("a")
-        .map_err(|e| format!("create_element: {:?}", e))?
-        .dyn_into::<web_sys::HtmlAnchorElement>()
-        .map_err(|_| "not an anchor".to_string())?;
-    a.set_href(&url);
-    a.set_download(filename);
-    a.style().set_property("display", "none").ok();
-    body.append_child(&a)
-        .map_err(|e| format!("append: {:?}", e))?;
-    a.click();
-    a.remove();
-    web_sys::Url::revoke_object_url(&url).ok();
-    Ok(())
+    let navigator = window.navigator();
+    let ua = navigator.user_agent().unwrap_or_default();
+    let is_ios = ua.contains("iPhone")
+        || ua.contains("iPad")
+        || ua.contains("iPod")
+        || (ua.contains("Macintosh") && navigator.max_touch_points() > 1);
+
+    let opened_ios =
+        is_ios && matches!(window.open_with_url_and_target(&url, "_blank"), Ok(Some(_)));
+
+    if !opened_ios {
+        let a = document
+            .create_element("a")
+            .map_err(|e| format!("create_element: {:?}", e))?
+            .dyn_into::<web_sys::HtmlAnchorElement>()
+            .map_err(|_| "not an anchor".to_string())?;
+        a.set_href(&url);
+        a.set_download(filename);
+        a.style().set_property("display", "none").ok();
+        body.append_child(&a)
+            .map_err(|e| format!("append: {:?}", e))?;
+        a.click();
+        a.remove();
+    }
+
+    // Delay revoking the object URL so mobile browsers finish reading the blob
+    // (longer on iOS where the user previews in a new tab before saving/sharing).
+    let revoke_ms = if opened_ios { 60_000 } else { 5_000 };
+    let url_to_revoke = url.clone();
+    let cb = Closure::once_into_js(move || {
+        web_sys::Url::revoke_object_url(&url_to_revoke).ok();
+    });
+    if let Some(func) = cb.dyn_ref::<js_sys::Function>() {
+        window
+            .set_timeout_with_callback_and_timeout_and_arguments_0(func, revoke_ms)
+            .ok();
+    }
+    Ok(opened_ios)
 }

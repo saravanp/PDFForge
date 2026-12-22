@@ -1,5 +1,6 @@
 use crate::merge::{friendly_size, is_supported_name, merge_to_pdf, InputItem};
 use eframe::egui;
+type PickedFiles = Vec<(String, Vec<u8>)>;
 
 #[derive(Default)]
 pub struct PdfForgeApp {
@@ -9,7 +10,7 @@ pub struct PdfForgeApp {
     last_output_name: String,
     // Channel for async file pick results (native/web)
     #[cfg(not(target_arch = "wasm32"))]
-    picked_files_rx: Option<std::sync::mpsc::Receiver<Vec<(String, Vec<u8>)>>>,
+    picked_files_rx: Option<std::sync::mpsc::Receiver<PickedFiles>>,
     #[cfg(target_arch = "wasm32")]
     picked_files_rx: Option<std::sync::mpsc::Receiver<Vec<(String, Vec<u8>)>>>,
     merged_rx: Option<std::sync::mpsc::Receiver<Result<Vec<u8>, String>>>,

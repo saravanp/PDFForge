@@ -225,7 +225,7 @@ fn inherit_page_attrs(src: &mut Document, page_id: ObjectId) {
         let mut found: Option<Object> = None;
         for anc in &chain {
             if let Some(Object::Dictionary(d)) = src.objects.get(anc) {
-                if let Ok(v) = d.get(*key) {
+                if let Ok(v) = d.get(key) {
                     found = Some(v.clone());
                     break;
                 }

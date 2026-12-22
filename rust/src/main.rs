@@ -301,9 +301,42 @@ fn load_app_icon() -> egui::IconData {
 
 // When compiling to web using trunk:
 #[cfg(target_arch = "wasm32")]
+fn show_startup_error(msg: &str) {
+    let Some(document) = web_sys::window().and_then(|w| w.document()) else {
+        return;
+    };
+    if document.get_element_by_id("loading_text").is_none() {
+        return;
+    }
+    if let Some(title) = document.get_element_by_id("loading_title") {
+        title.set_text_content(Some("PDFForge failed to start."));
+    }
+    if let Some(spinner) = document.get_element_by_id("loading_spinner") {
+        spinner.set_attribute("hidden", "").ok();
+        spinner.set_attribute("style", "display:none").ok();
+    }
+    if let Some(hint) = document.get_element_by_id("loading_hint") {
+        hint.set_attribute(
+            "style",
+            "font-size:12px;opacity:.85;margin-top:10px;white-space:pre-wrap;word-break:break-word;font-family:inherit;display:block",
+        )
+        .ok();
+        hint.set_text_content(Some(msg));
+    }
+    if let Some(reset) = document.get_element_by_id("loading_reset") {
+        reset.remove_attribute("hidden").ok();
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
 fn main() {
-    // Make panics show up in the browser console.
+    // Make panics show up in the browser console and in the loading overlay if startup fails.
     console_error_panic_hook::set_once();
+    let prev_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        show_startup_error(&format!("{info}"));
+        prev_hook(info);
+    }));
 
     // Redirect `log` message to `console.log` and friends:
     eframe::WebLogger::init(log::LevelFilter::Debug).ok();
@@ -319,24 +352,18 @@ fn main() {
             )
             .await;
 
-        // Remove the loading text and spinner:
-        let loading_text = web_sys::window()
-            .and_then(|w| w.document())
-            .and_then(|d| d.get_element_by_id("loading_text"));
-        if let Some(loading_text) = loading_text {
-            match start_result {
-                Ok(_) => {
+        match start_result {
+            Ok(_) => {
+                if let Some(loading_text) = web_sys::window()
+                    .and_then(|w| w.document())
+                    .and_then(|d| d.get_element_by_id("loading_text"))
+                {
                     loading_text.remove();
                 }
-                Err(e) => {
-                    loading_text.set_inner_html(
-                        &format!(
-                            "<p>The app failed to start.</p><pre style='white-space:pre-wrap;font-size:12px;opacity:.9'>{:?}</pre><p>Try a hard refresh (Cmd/Ctrl+Shift+R). If this persists, clear site data/service worker for localhost.</p>",
-                            e
-                        ),
-                    );
-                    log::error!("Failed to start eframe: {e:?}");
-                }
+            }
+            Err(e) => {
+                show_startup_error(&format!("{:?}", e));
+                log::error!("Failed to start eframe: {e:?}");
             }
         }
     });

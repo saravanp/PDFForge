@@ -14,6 +14,10 @@ RUN apt-get update \
        pkg-config \
     && rm -rf /var/lib/apt/lists/*
 
+# Install Google Antigravity CLI (agy) — binary goes into ~/.local/bin
+RUN curl -fsSL https://antigravity.google/cli/install.sh | bash
+ENV PATH="${HOME}/.local/bin:${PATH}"
+
 # Install uv (Python)
 ENV UV_INSTALL_DIR="/root/.local"
 RUN curl -LsSf https://astral.sh/uv/install.sh | sh

@@ -1,9 +1,22 @@
-var cacheName = 'pdfforge-pwa-v3';
+var cacheName = 'pdfforge-pwa-v4';
 var filesToCache = [
   './',
   './index.html',
   './manifest.json',
 ];
+
+function safeCachePut(request, response) {
+  if (!response || !response.ok || response.type !== 'basic') return;
+  try {
+    var copy = response.clone();
+    caches
+      .open(cacheName)
+      .then(function (cache) {
+        return cache.put(request, copy);
+      })
+      .catch(function () {});
+  } catch (_) {}
+}
 
 /* Install: cache minimal shell. (Hashed JS/WASM are cached at runtime.) */
 self.addEventListener('install', function (e) {
@@ -23,10 +36,12 @@ self.addEventListener('activate', function (e) {
   })());
 });
 
-/* Network-first for navigation/JS/WASM, cache fallback for offline support. */
+/* Network-first for navigation/JS/WASM/HTML/JSON, cache fallback for offline support. */
 self.addEventListener('fetch', function (e) {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
+  if (url.origin !== self.location.origin) return;
+
   const isAppAsset =
     e.request.mode === 'navigate' ||
     url.pathname.endsWith('.js') ||
@@ -38,13 +53,17 @@ self.addEventListener('fetch', function (e) {
     e.respondWith((async function () {
       try {
         const resp = await fetch(e.request);
-        const copy = resp.clone();
-        const cache = await caches.open(cacheName);
-        cache.put(e.request, copy);
+        safeCachePut(e.request, resp);
         return resp;
       } catch (err) {
-        const cached = await caches.match(e.request);
-        if (cached) return cached;
+        try {
+          const cached = await caches.match(e.request);
+          if (cached) return cached;
+          if (e.request.mode === 'navigate') {
+            const shell = await caches.match('./index.html');
+            if (shell) return shell;
+          }
+        } catch (_) {}
         throw err;
       }
     })());
@@ -52,12 +71,19 @@ self.addEventListener('fetch', function (e) {
   }
 
   e.respondWith(
-    caches.match(e.request).then(function (response) {
-      return response || fetch(e.request).then(function (resp) {
-        const copy = resp.clone();
-        caches.open(cacheName).then((cache) => cache.put(e.request, copy));
-        return resp;
-      });
-    })
+    caches
+      .match(e.request)
+      .catch(function () {
+        return undefined;
+      })
+      .then(function (response) {
+        return (
+          response ||
+          fetch(e.request).then(function (resp) {
+            safeCachePut(e.request, resp);
+            return resp;
+          })
+        );
+      })
   );
 });

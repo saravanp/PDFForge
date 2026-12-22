@@ -131,31 +131,103 @@
 
     <!-- the loading spinner will be removed in main.rs -->
     <div class="centered" id="loading_text">
-      <p style="font-size:16px">
+      <p id="loading_title" style="font-size:16px">
         Loading PDFForge…
       </p>
-      <div class="lds-dual-ring"></div>
-      <p id="loading_hint" style="font-size:12px;opacity:.75;margin-top:10px;display:none"></p>
+      <div class="lds-dual-ring" id="loading_spinner"></div>
+      <pre
+        id="loading_hint"
+        style="font-size:12px;opacity:.8;margin-top:10px;white-space:pre-wrap;word-break:break-word;font-family:inherit;display:none"
+      ></pre>
+      <button
+        id="loading_reset"
+        type="button"
+        hidden
+        style="margin-top:12px;padding:8px 14px;border-radius:7px;border:1px solid #d2d2d4;background:#fff;color:#1c1c1e;font-size:13px;cursor:pointer"
+      >
+        Reset cache &amp; reload
+      </button>
     </div>
 
     <script>
       (function () {
+        const titleEl = document.getElementById('loading_title');
+        const spinnerEl = document.getElementById('loading_spinner');
         const hint = document.getElementById('loading_hint');
-        const show = (msg) => { if (hint) { hint.style.display = 'block'; hint.textContent = msg; } };
+        const resetBtn = document.getElementById('loading_reset');
+
+        const resetCacheAndReload = async () => {
+          if (resetBtn) {
+            resetBtn.disabled = true;
+            resetBtn.textContent = 'Clearing cache…';
+          }
+          try {
+            if ('serviceWorker' in navigator) {
+              const regs = await navigator.serviceWorker.getRegistrations();
+              await Promise.all(regs.map((r) => r.unregister()));
+            }
+          } catch (_) {}
+          try {
+            if (window.caches) {
+              const keys = await caches.keys();
+              await Promise.all(keys.map((k) => caches.delete(k)));
+            }
+          } catch (_) {}
+          const url = new URL(window.location.href);
+          url.searchParams.set('_r', String(Date.now()));
+          window.location.replace(url.toString());
+        };
+        if (resetBtn) {
+          resetBtn.addEventListener('click', resetCacheAndReload);
+        }
+
+        const show = (msg, isFatal) => {
+          if (!document.getElementById('loading_text')) return;
+          if (isFatal) {
+            if (titleEl) titleEl.textContent = 'PDFForge failed to start.';
+            if (spinnerEl) spinnerEl.style.display = 'none';
+          }
+          if (hint) {
+            hint.style.display = 'block';
+            hint.textContent = msg;
+          }
+          if (resetBtn) {
+            resetBtn.hidden = false;
+          }
+        };
+
         window.addEventListener('TrunkApplicationStartupFailed', (ev) => {
           const err = ev && ev.detail && ev.detail.error ? String(ev.detail.error) : 'Unknown startup error';
-          show('Startup failed: ' + err + ' (try hard refresh / clear site data)');
+          show('Startup failed: ' + err, true);
           console.error('Trunk startup failed', ev);
         });
-        window.addEventListener('error', (ev) => {
-          // Show JS/module load errors that happen before Rust startup.
-          if (document.getElementById('loading_text')) {
-            show('Error while loading: ' + (ev && ev.message ? ev.message : 'see console'));
-          }
+        window.addEventListener(
+          'error',
+          (ev) => {
+            if (!document.getElementById('loading_text')) return;
+            const target = ev && ev.target;
+            const resourceUrl =
+              target && (target.tagName === 'SCRIPT' || target.tagName === 'LINK')
+                ? target.src || target.href
+                : '';
+            if (resourceUrl) {
+              show('Failed to load resource: ' + resourceUrl, true);
+            } else if (ev && ev.message) {
+              show('Error while loading: ' + ev.message, true);
+            }
+          },
+          true
+        );
+        window.addEventListener('unhandledrejection', (ev) => {
+          if (!document.getElementById('loading_text')) return;
+          const reason = ev && ev.reason;
+          const msg = reason && reason.message ? reason.message : String(reason || 'Unhandled promise rejection');
+          show('Error while starting: ' + msg, true);
+          console.error('Unhandled rejection during startup', reason);
         });
         setTimeout(() => {
-          if (document.getElementById('loading_text')) {
-            show('Still loading… if this persists, hard refresh (Cmd/Ctrl+Shift+R) to clear old cached files.');
+          if (document.getElementById('loading_text') && hint && hint.style.display === 'none') {
+            show('Still loading… if this persists, reset the cached site data below.', false);
           }
         }, 10000);
       })();
@@ -196,7 +268,9 @@
           }
         } else {
           window.addEventListener('load', function () {
-            navigator.serviceWorker.register('sw.js');
+            navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(function (err) {
+              console.warn('Service worker registration failed:', err);
+            });
           });
         }
       }

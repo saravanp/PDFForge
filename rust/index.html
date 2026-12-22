@@ -116,16 +116,50 @@
         Loading PDFForge…
       </p>
       <div class="lds-dual-ring"></div>
+      <p id="loading_hint" style="font-size:12px;opacity:.8;margin-top:10px;display:none"></p>
     </div>
+
+    <script>
+      (function () {
+        const hint = document.getElementById('loading_hint');
+        const show = (msg) => { if (hint) { hint.style.display = 'block'; hint.textContent = msg; } };
+        window.addEventListener('TrunkApplicationStartupFailed', (ev) => {
+          const err = ev && ev.detail && ev.detail.error ? String(ev.detail.error) : 'Unknown startup error';
+          show('Startup failed: ' + err + ' (try hard refresh / clear site data)');
+          console.error('Trunk startup failed', ev);
+        });
+        window.addEventListener('error', (ev) => {
+          // Show JS/module load errors that happen before Rust startup.
+          if (document.getElementById('loading_text')) {
+            show('Error while loading: ' + (ev && ev.message ? ev.message : 'see console'));
+          }
+        });
+        setTimeout(() => {
+          if (document.getElementById('loading_text')) {
+            show('Still loading… if this persists, hard refresh (Cmd/Ctrl+Shift+R) to clear old cached files.');
+          }
+        }, 10000);
+      })();
+    </script>
 
     <!--Register Service Worker. this will cache the wasm / js scripts for offline use (for PWA functionality). -->
     <!-- Force refresh (Ctrl + F5) to load the latest files instead of cached files  -->
     <script>
-      // We disable caching during development so that we always view the latest version.
-      if ('serviceWorker' in navigator && window.location.hash !== "#dev") {
-        window.addEventListener('load', function () {
-          navigator.serviceWorker.register('sw.js');
-        });
+      // Disable caching during development/local serving so stale WASM/JS can't break startup.
+      if ('serviceWorker' in navigator) {
+        const isLocalhost = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
+        if (window.location.hash === "#dev" || isLocalhost) {
+          navigator.serviceWorker.getRegistrations().then((regs) => {
+            for (const reg of regs) reg.unregister();
+          });
+          if (window.caches) {
+            caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k))));
+          }
+        } else {
+          window.addEventListener('load', function () {
+            navigator.serviceWorker.register('sw.js');
+          });
+        }
       }
     </script>
   </body>

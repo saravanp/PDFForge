@@ -93,7 +93,8 @@ pub fn merge_to_pdf(items: &[InputItem]) -> Result<Vec<u8>> {
     // make aggressive pruning risky. The output is slightly larger but safer.
 
     let mut out = Vec::new();
-    doc.save_to(&mut out).context("Failed to write merged PDF")?;
+    doc.save_to(&mut out)
+        .context("Failed to write merged PDF")?;
     Ok(out)
 }
 
@@ -202,7 +203,9 @@ fn inherit_page_attrs(src: &mut Document, page_id: ObjectId) {
     let mut cur = page_id;
     loop {
         let parent = match src.objects.get(&cur) {
-            Some(Object::Dictionary(d)) => d.get(b"Parent").ok().and_then(|o| o.as_reference().ok()),
+            Some(Object::Dictionary(d)) => {
+                d.get(b"Parent").ok().and_then(|o| o.as_reference().ok())
+            }
             _ => None,
         };
         match parent {

@@ -87,17 +87,25 @@ fn run_cli(args: Vec<String>) -> anyhow::Result<()> {
 
     let mut items = Vec::new();
     for path in &resolved {
-        let bytes = std::fs::read(path).with_context(|| format!("Failed to read {}", path.display()))?;
+        let bytes =
+            std::fs::read(path).with_context(|| format!("Failed to read {}", path.display()))?;
         let name = path
             .file_name()
             .map(|s| s.to_string_lossy().to_string())
             .unwrap_or_else(|| "file".to_owned());
-        items.push(pdf_forge::merge::InputItem::from_name_and_bytes(name, bytes));
+        items.push(pdf_forge::merge::InputItem::from_name_and_bytes(
+            name, bytes,
+        ));
     }
 
     let merged = pdf_forge::merge::merge_to_pdf(&items)?;
-    std::fs::write(&output, &merged).with_context(|| format!("Failed to write {}", output.display()))?;
-    println!("Merged {} file(s) into {}", resolved.len(), output.display());
+    std::fs::write(&output, &merged)
+        .with_context(|| format!("Failed to write {}", output.display()))?;
+    println!(
+        "Merged {} file(s) into {}",
+        resolved.len(),
+        output.display()
+    );
     Ok(())
 }
 
@@ -128,14 +136,24 @@ fn resolve_inputs(inputs: &[std::path::PathBuf]) -> anyhow::Result<Vec<std::path
             let mut entries: Vec<std::path::PathBuf> = std::fs::read_dir(input)
                 .with_context(|| format!("Failed to read directory {}", input.display()))?
                 .filter_map(|e| e.ok().map(|e| e.path()))
-                .filter(|p| p.is_file() && pdf_forge::merge::is_supported_name(&p.file_name().unwrap_or_default().to_string_lossy()))
+                .filter(|p| {
+                    p.is_file()
+                        && pdf_forge::merge::is_supported_name(
+                            &p.file_name().unwrap_or_default().to_string_lossy(),
+                        )
+                })
                 .collect();
             entries.sort_by(|a, b| {
                 a.file_name()
                     .unwrap_or_default()
                     .to_string_lossy()
                     .to_lowercase()
-                    .cmp(&b.file_name().unwrap_or_default().to_string_lossy().to_lowercase())
+                    .cmp(
+                        &b.file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .to_lowercase(),
+                    )
             });
             out.extend(entries);
         } else if input.is_file() {
@@ -149,20 +167,35 @@ fn resolve_inputs(inputs: &[std::path::PathBuf]) -> anyhow::Result<Vec<std::path
                     .unwrap_or_default()
                     .to_string_lossy()
                     .to_lowercase()
-                    .cmp(&b.file_name().unwrap_or_default().to_string_lossy().to_lowercase())
+                    .cmp(
+                        &b.file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .to_lowercase(),
+                    )
             });
             for m in matches {
                 if m.is_dir() {
                     let mut entries: Vec<std::path::PathBuf> = std::fs::read_dir(&m)?
                         .filter_map(|e| e.ok().map(|e| e.path()))
-                        .filter(|p| p.is_file() && pdf_forge::merge::is_supported_name(&p.file_name().unwrap_or_default().to_string_lossy()))
+                        .filter(|p| {
+                            p.is_file()
+                                && pdf_forge::merge::is_supported_name(
+                                    &p.file_name().unwrap_or_default().to_string_lossy(),
+                                )
+                        })
                         .collect();
                     entries.sort_by(|a, b| {
                         a.file_name()
                             .unwrap_or_default()
                             .to_string_lossy()
                             .to_lowercase()
-                            .cmp(&b.file_name().unwrap_or_default().to_string_lossy().to_lowercase())
+                            .cmp(
+                                &b.file_name()
+                                    .unwrap_or_default()
+                                    .to_string_lossy()
+                                    .to_lowercase(),
+                            )
                     });
                     out.extend(entries);
                 } else if m.is_file() {
@@ -183,7 +216,11 @@ fn glob_simple(pattern: &str) -> anyhow::Result<Vec<std::path::PathBuf>> {
         (Some(d), Some(f)) => (d.to_path_buf(), f.to_string_lossy().to_string()),
         _ => return Ok(vec![]),
     };
-    let dir = if dir.as_os_str().is_empty() { PathBuf::from(".") } else { dir };
+    let dir = if dir.as_os_str().is_empty() {
+        PathBuf::from(".")
+    } else {
+        dir
+    };
     if !dir.exists() {
         return Ok(vec![]);
     }
@@ -206,7 +243,8 @@ fn wildcard_match(pattern: &str, text: &str) -> bool {
     let (mut star_pi, mut star_ti) = (None, 0usize);
     while ti < t.len() {
         if pi < p.len() && (p[pi] == b'?' || p[pi] == t[ti]) {
-            pi += 1; ti += 1;
+            pi += 1;
+            ti += 1;
         } else if pi < p.len() && p[pi] == b'*' {
             star_pi = Some(pi);
             pi += 1;
@@ -219,7 +257,9 @@ fn wildcard_match(pattern: &str, text: &str) -> bool {
             return false;
         }
     }
-    while pi < p.len() && p[pi] == b'*' { pi += 1; }
+    while pi < p.len() && p[pi] == b'*' {
+        pi += 1;
+    }
     pi == p.len()
 }
 
@@ -252,12 +292,19 @@ fn load_app_icon() -> egui::IconData {
     fill_rect(&mut rgba, 38, 18, 44, 34, fg); // right side
     fill_rect(&mut rgba, 26, 22, 38, 30, [29, 78, 216, 255]); // counter punch-out
 
-    egui::IconData { rgba, width: W, height: H }
+    egui::IconData {
+        rgba,
+        width: W,
+        height: H,
+    }
 }
 
 // When compiling to web using trunk:
 #[cfg(target_arch = "wasm32")]
 fn main() {
+    // Make panics show up in the browser console.
+    console_error_panic_hook::set_once();
+
     // Redirect `log` message to `console.log` and friends:
     eframe::WebLogger::init(log::LevelFilter::Debug).ok();
 
@@ -283,9 +330,12 @@ fn main() {
                 }
                 Err(e) => {
                     loading_text.set_inner_html(
-                        "<p> The app has crashed. See the developer console for details. </p>",
+                        &format!(
+                            "<p>The app failed to start.</p><pre style='white-space:pre-wrap;font-size:12px;opacity:.9'>{:?}</pre><p>Try a hard refresh (Cmd/Ctrl+Shift+R). If this persists, clear site data/service worker for localhost.</p>",
+                            e
+                        ),
                     );
-                    panic!("Failed to start eframe: {e:?}");
+                    log::error!("Failed to start eframe: {e:?}");
                 }
             }
         }

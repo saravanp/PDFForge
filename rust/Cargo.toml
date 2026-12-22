@@ -21,7 +21,7 @@ eframe = { version = "0.28", default-features = false, features = [
 ] }
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
-rfd = "0.15"
+rfd = "0.18"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "bmp", "tiff", "webp"] }
 lopdf = "0.33"
 anyhow = "1"

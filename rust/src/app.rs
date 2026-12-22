@@ -9,10 +9,7 @@ pub struct PdfForgeApp {
     busy: bool,
     last_output_name: String,
     // Channel for async file pick results (native/web)
-    #[cfg(not(target_arch = "wasm32"))]
     picked_files_rx: Option<std::sync::mpsc::Receiver<PickedFiles>>,
-    #[cfg(target_arch = "wasm32")]
-    picked_files_rx: Option<std::sync::mpsc::Receiver<Vec<(String, Vec<u8>)>>>,
     merged_rx: Option<std::sync::mpsc::Receiver<Result<Vec<u8>, String>>>,
     drag_row: Option<usize>,
 }

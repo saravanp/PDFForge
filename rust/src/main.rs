@@ -18,8 +18,9 @@ fn main() -> eframe::Result<()> {
 
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([900.0, 700.0])
-            .with_min_inner_size([700.0, 500.0]),
+            .with_inner_size([860.0, 620.0])
+            .with_min_inner_size([720.0, 480.0])
+            .with_icon(load_app_icon()),
         ..Default::default()
     };
     eframe::run_native(
@@ -220,6 +221,38 @@ fn wildcard_match(pattern: &str, text: &str) -> bool {
     }
     while pi < p.len() && p[pi] == b'*' { pi += 1; }
     pi == p.len()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn load_app_icon() -> egui::IconData {
+    // Simple in-code icon ("P" mark) to avoid platform-default/placeholder "e" icon.
+    const W: u32 = 64;
+    const H: u32 = 64;
+    let mut rgba = vec![0u8; (W * H * 4) as usize];
+
+    let fill_rect = |rgba: &mut [u8], x0: u32, y0: u32, x1: u32, y1: u32, col: [u8; 4]| {
+        let x1 = x1.min(W);
+        let y1 = y1.min(H);
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let i = ((y * W + x) * 4) as usize;
+                rgba[i..i + 4].copy_from_slice(&col);
+            }
+        }
+    };
+
+    // Background
+    fill_rect(&mut rgba, 0, 0, W, H, [29, 78, 216, 255]); // blue
+
+    // "P" glyph (blocky)
+    let fg = [255, 255, 255, 255];
+    fill_rect(&mut rgba, 18, 14, 26, 50, fg); // stem
+    fill_rect(&mut rgba, 18, 14, 44, 22, fg); // top bar
+    fill_rect(&mut rgba, 18, 30, 42, 38, fg); // middle bar
+    fill_rect(&mut rgba, 38, 18, 44, 34, fg); // right side
+    fill_rect(&mut rgba, 26, 22, 38, 30, [29, 78, 216, 255]); // counter punch-out
+
+    egui::IconData { rgba, width: W, height: H }
 }
 
 // When compiling to web using trunk:

@@ -2,6 +2,10 @@
 
 Rust version of PDFForge: merge images and PDFs into a single PDF. Built with [egui](https://github.com/emilk/egui) / [eframe](https://github.com/emilk/egui/tree/master/crates/eframe) (based on the [eframe_template](https://github.com/emilk/eframe_template) structure).
 
+## Screenshot
+
+![PDFForge Rust desktop GUI](docs/screenshots/PDFForge_rs_screenshot.png)
+
 It runs as:
 
 - a **native desktop app** (Windows/macOS/Linux)

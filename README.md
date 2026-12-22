@@ -5,6 +5,16 @@ PDFForge merges images and PDFs into a single PDF. This repository contains two 
 - **[`python/`](python/)** — the original Python implementation (CLI + Tkinter desktop GUI), packaged with PyInstaller.
 - **[`rust/`](rust/)** — a Rust/egui implementation that runs as a native desktop app, as a WebAssembly app in the browser, and as a CLI (same native binary).
 
+## Screenshots
+
+### Python (desktop GUI)
+
+![PDFForge Python desktop GUI](python/docs/screenshots/gui.png)
+
+### Rust (desktop GUI)
+
+![PDFForge Rust desktop GUI](rust/docs/screenshots/PDFForge_rs_screenshot.png)
+
 ## Repository layout
 
 ```

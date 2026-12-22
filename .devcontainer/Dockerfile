@@ -1,15 +1,30 @@
 FROM python:3.14-slim
 
+# Minimal tools for Python + Rust development.
+# Native Linux GUI deps (GTK/XCB/xkbcommon/clang) are intentionally omitted:
+# - macOS desktop is built/run natively on macOS (not in this container)
+# - WASM/web builds do not need them
+# Add the Linux GUI packages back only if you need to build/run the native Linux desktop binary inside this container.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
        curl \
        git \
        ca-certificates \
+       build-essential \
+       pkg-config \
     && rm -rf /var/lib/apt/lists/*
 
-# Install uv
+# Install uv (Python)
 ENV UV_INSTALL_DIR="/root/.local"
 RUN curl -LsSf https://astral.sh/uv/install.sh | sh
 ENV PATH="${UV_INSTALL_DIR}/bin:${PATH}"
+
+# Install Rust (stable) + wasm target for the web build
+ENV RUSTUP_HOME=/usr/local/rustup \
+    CARGO_HOME=/usr/local/cargo \
+    PATH=/usr/local/cargo/bin:${PATH}
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --profile minimal \
+    && rustup target add wasm32-unknown-unknown \
+    && chmod -R a+w ${RUSTUP_HOME} ${CARGO_HOME}
 
 RUN curl -fsSL https://opencode.ai/install | bash

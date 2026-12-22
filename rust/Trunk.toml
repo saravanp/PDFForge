@@ -1,0 +1,3 @@
+[build]
+# For GitHub Pages project sites, the workflow overrides this with --public-url.
+public_url = "./"

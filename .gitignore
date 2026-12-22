@@ -47,3 +47,9 @@ fixtures/
 # OS
 .DS_Store
 Thumbs.db
+
+# Rust
+rust/target/
+
+# Rust (self-contained local toolchain env)
+rust/.rustenv/

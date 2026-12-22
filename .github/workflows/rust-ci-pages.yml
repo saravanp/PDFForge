@@ -53,10 +53,6 @@ jobs:
             artifact: pdf_forge-linux-x86_64
             ext: ""
           - os: macos-latest
-            target: x86_64-apple-darwin
-            artifact: pdf_forge-macos-x86_64
-            ext: ""
-          - os: macos-latest
             target: aarch64-apple-darwin
             artifact: pdf_forge-macos-aarch64
             ext: ""

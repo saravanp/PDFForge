@@ -34,6 +34,8 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --de
 
 # Default git identity for commits made in this devcontainer (override as needed)
 RUN git config --system user.name "Saravanakumar Periyaswamy" \
-    && git config --system user.email "saravan@outlook.com"
+    && git config --system user.email "saravan@outlook.com" \
+    && git config --global user.name "Saravanakumar Periyaswamy" \
+    && git config --global user.email "saravan@outlook.com"
 
 RUN curl -fsSL https://opencode.ai/install | bash

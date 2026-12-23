@@ -39,3 +39,6 @@ RUN git config --system user.name "Saravanakumar Periyaswamy" \
     && git config --global user.email "saravan@outlook.com"
 
 RUN curl -fsSL https://opencode.ai/install | bash
+
+# Install OpenAI Codex CLI
+RUN CODEX_NON_INTERACTIVE=1 curl -fsSL https://chatgpt.com/codex/install.sh | sh

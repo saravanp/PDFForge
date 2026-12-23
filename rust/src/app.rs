@@ -2,14 +2,30 @@ use crate::merge::{friendly_size, is_supported_name, merge_to_pdf, InputItem};
 use eframe::egui;
 type PickedFiles = Vec<(String, Vec<u8>)>;
 
+#[cfg(target_arch = "wasm32")]
+const WEB_FILE_ACCEPT: &str =
+    "application/pdf,image/*,.pdf,.jpg,.jpeg,.png,.gif,.bmp,.tiff,.tif,.webp";
+
+#[cfg(target_arch = "wasm32")]
+enum WebFileEvent {
+    Loading(usize),
+    Loaded { files: PickedFiles, failed: usize },
+}
+
 #[derive(Default)]
 pub struct PdfForgeApp {
     items: Vec<InputItem>,
     status: String,
     busy: bool,
     last_output_name: String,
-    // Channel for async file pick results (native/web)
+    // Channel for async file pick results (native)
+    #[cfg(not(target_arch = "wasm32"))]
     picked_files_rx: Option<std::sync::mpsc::Receiver<PickedFiles>>,
+    // Persistent file-picker overlay & channel (web: direct DOM input preserves mobile user gestures)
+    #[cfg(target_arch = "wasm32")]
+    web_file_rx: Option<std::sync::mpsc::Receiver<WebFileEvent>>,
+    #[cfg(target_arch = "wasm32")]
+    web_file_overlay: Option<WebFileOverlay>,
     merged_rx: Option<std::sync::mpsc::Receiver<Result<Vec<u8>, String>>>,
     drag_row: Option<usize>,
 }
@@ -156,23 +172,49 @@ impl PdfForgeApp {
         visuals.hyperlink_color = accent;
         cc.egui_ctx.set_visuals(visuals);
 
+        #[cfg(target_arch = "wasm32")]
+        let (web_file_rx, web_file_overlay) = {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let overlay = WebFileOverlay::new(&cc.egui_ctx, tx).ok();
+            (Some(rx), overlay)
+        };
+
         Self {
             status: "Add files to get started.".to_owned(),
             last_output_name: "merged.pdf".to_owned(),
+            #[cfg(target_arch = "wasm32")]
+            web_file_rx,
+            #[cfg(target_arch = "wasm32")]
+            web_file_overlay,
             ..Default::default()
         }
     }
 
     fn add_items(&mut self, mut new_items: Vec<InputItem>) {
         let mut added = 0usize;
+        let mut skipped = 0usize;
         for item in new_items.drain(..) {
             if is_supported_name(&item.name) {
                 self.items.push(item);
                 added += 1;
+            } else {
+                skipped += 1;
             }
         }
-        if added > 0 {
+        if added > 0 && skipped > 0 {
+            self.status = format!(
+                "Added {} file(s) (skipped {} unsupported). Total: {}.",
+                added,
+                skipped,
+                self.items.len()
+            );
+        } else if added > 0 {
             self.status = format!("Added {} file(s). Total: {}.", added, self.items.len());
+        } else if skipped > 0 {
+            self.status = format!(
+                "No supported files were added (skipped {} unsupported).",
+                skipped
+            );
         } else {
             self.status = "No supported files were added.".to_owned();
         }
@@ -211,66 +253,39 @@ impl PdfForgeApp {
         self.status = "Cleared file list.".to_owned();
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn pick_files(&mut self, ctx: &egui::Context) {
         let (tx, rx) = std::sync::mpsc::channel();
         self.picked_files_rx = Some(rx);
         let ctx = ctx.clone();
-
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            std::thread::spawn(move || {
-                let handles = rfd::FileDialog::new()
-                    .add_filter(
-                        "PDF and images",
-                        &[
-                            "pdf", "jpg", "jpeg", "png", "gif", "bmp", "tiff", "tif", "webp",
-                        ],
-                    )
-                    .pick_files();
-                let mut out = Vec::new();
-                if let Some(handles) = handles {
-                    for path in handles {
-                        if let Ok(bytes) = std::fs::read(&path) {
-                            let name = path
-                                .file_name()
-                                .map(|s| s.to_string_lossy().to_string())
-                                .unwrap_or_else(|| "file".to_owned());
-                            out.push((name, bytes));
-                        }
-                    }
-                }
-                let _ = tx.send(out);
-                ctx.request_repaint();
-            });
-        }
-
-        #[cfg(target_arch = "wasm32")]
-        {
-            wasm_bindgen_futures::spawn_local(async move {
-                let handles = rfd::AsyncFileDialog::new()
-                    .add_filter(
-                        "PDF and images",
-                        &[
-                            "pdf", "jpg", "jpeg", "png", "gif", "bmp", "tiff", "tif", "webp",
-                        ],
-                    )
-                    .pick_files()
-                    .await;
-                let mut out = Vec::new();
-                if let Some(handles) = handles {
-                    for h in handles {
-                        let name = h.file_name();
-                        let bytes = h.read().await;
+        std::thread::spawn(move || {
+            let handles = rfd::FileDialog::new()
+                .add_filter(
+                    "PDF and images",
+                    &[
+                        "pdf", "jpg", "jpeg", "png", "gif", "bmp", "tiff", "tif", "webp",
+                    ],
+                )
+                .pick_files();
+            let mut out = Vec::new();
+            if let Some(handles) = handles {
+                for path in handles {
+                    if let Ok(bytes) = std::fs::read(&path) {
+                        let name = path
+                            .file_name()
+                            .map(|s| s.to_string_lossy().to_string())
+                            .unwrap_or_else(|| "file".to_owned());
                         out.push((name, bytes));
                     }
                 }
-                let _ = tx.send(out);
-                ctx.request_repaint();
-            });
-        }
+            }
+            let _ = tx.send(out);
+            ctx.request_repaint();
+        });
     }
 
     fn poll_picked_files(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(rx) = &self.picked_files_rx {
             match rx.try_recv() {
                 Ok(files) => {
@@ -284,6 +299,33 @@ impl PdfForgeApp {
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     self.picked_files_rx = None;
+                }
+            }
+        }
+
+        #[cfg(target_arch = "wasm32")]
+        if let Some(rx) = &self.web_file_rx {
+            let events: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+            for event in events {
+                match event {
+                    WebFileEvent::Loading(count) => {
+                        self.status = format!("Loading {} file(s)...", count);
+                    }
+                    WebFileEvent::Loaded { files, failed } => {
+                        if files.is_empty() && failed > 0 {
+                            self.status = format!("Failed to read {} selected file(s).", failed);
+                        } else {
+                            let items: Vec<InputItem> = files
+                                .into_iter()
+                                .map(|(name, bytes)| InputItem::from_name_and_bytes(name, bytes))
+                                .collect();
+                            self.add_items(items);
+                            if failed > 0 {
+                                self.status
+                                    .push_str(&format!(" ({} file(s) could not be read.)", failed));
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -728,6 +770,8 @@ impl eframe::App for PdfForgeApp {
                 let mut clear_clicked = false;
                 let mut move_up_clicked = false;
                 let mut move_down_clicked = false;
+                let mut add_btn_rect: Option<egui::Rect> = None;
+                let mut dropzone_rect: Option<egui::Rect> = None;
 
                 ui.horizontal(|ui| {
                     ui.label(
@@ -740,7 +784,9 @@ impl eframe::App for PdfForgeApp {
                         let add_btn =
                             egui::Button::new(egui::RichText::new("Add files...").size(15.5))
                                 .min_size(egui::vec2(0.0, btn_h));
-                        if ui.add_enabled(!self.busy, add_btn).clicked() {
+                        let add_resp = ui.add_enabled(!self.busy, add_btn);
+                        add_btn_rect = Some(add_resp.rect);
+                        if add_resp.clicked() {
                             add_clicked = true;
                         }
                         if !is_compact {
@@ -818,6 +864,7 @@ impl eframe::App for PdfForgeApp {
                         );
                         let (rect, response) =
                             ui.allocate_exact_size(desired, egui::Sense::click());
+                        dropzone_rect = Some(rect);
                         let bg = if response.hovered() {
                             egui::Color32::from_rgb(250, 252, 255)
                         } else {
@@ -1355,6 +1402,7 @@ impl eframe::App for PdfForgeApp {
                 });
 
                 // Apply control actions after UI
+                #[cfg(not(target_arch = "wasm32"))]
                 if add_clicked {
                     self.pick_files(ctx);
                 }
@@ -1371,6 +1419,13 @@ impl eframe::App for PdfForgeApp {
                     selected = Some(i);
                     self.remove_selected(&mut selected);
                 }
+
+                #[cfg(target_arch = "wasm32")]
+                if let Some(overlay) = &mut self.web_file_overlay {
+                    overlay.sync(ctx, add_btn_rect, dropzone_rect, !self.busy);
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                let _ = (add_btn_rect, dropzone_rect);
             });
 
         ctx.data_mut(|d| d.insert_temp(selected_id, selected));
@@ -1468,4 +1523,342 @@ fn trigger_download(filename: &str, bytes: &[u8]) -> Result<bool, String> {
             .ok();
     }
     Ok(opened_ios)
+}
+
+#[cfg(target_arch = "wasm32")]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct OverlayGeom {
+    visible: bool,
+    left_px10: i32,
+    top_px10: i32,
+    width_px10: i32,
+    height_px10: i32,
+}
+
+#[cfg(target_arch = "wasm32")]
+struct FileInputTarget {
+    label: web_sys::HtmlLabelElement,
+    input: web_sys::HtmlInputElement,
+    last_geom: OverlayGeom,
+}
+
+#[cfg(target_arch = "wasm32")]
+struct WebFileOverlay {
+    button: FileInputTarget,
+    dropzone: FileInputTarget,
+    _change_cbs: Vec<wasm_bindgen::closure::Closure<dyn FnMut(web_sys::Event)>>,
+    stop_drop_cb: wasm_bindgen::closure::Closure<dyn FnMut(web_sys::Event)>,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl WebFileOverlay {
+    fn new(
+        ctx: &egui::Context,
+        tx: std::sync::mpsc::Sender<WebFileEvent>,
+    ) -> Result<Self, wasm_bindgen::JsValue> {
+        use wasm_bindgen::closure::Closure;
+
+        let window =
+            web_sys::window().ok_or_else(|| wasm_bindgen::JsValue::from_str("no window"))?;
+        let document = window
+            .document()
+            .ok_or_else(|| wasm_bindgen::JsValue::from_str("no document"))?;
+        let body = document
+            .body()
+            .ok_or_else(|| wasm_bindgen::JsValue::from_str("no body"))?;
+
+        let stop_drop_cb = Closure::wrap(Box::new(|ev: web_sys::Event| {
+            ev.stop_propagation();
+        }) as Box<dyn FnMut(web_sys::Event)>);
+
+        let mut change_cbs = Vec::new();
+
+        let button = create_file_input_target(
+            &document,
+            &body,
+            "Add files",
+            ctx,
+            &tx,
+            &stop_drop_cb,
+            &mut change_cbs,
+        )?;
+        let dropzone = create_file_input_target(
+            &document,
+            &body,
+            "Tap to add PDFs or images",
+            ctx,
+            &tx,
+            &stop_drop_cb,
+            &mut change_cbs,
+        )?;
+
+        Ok(Self {
+            button,
+            dropzone,
+            _change_cbs: change_cbs,
+            stop_drop_cb,
+        })
+    }
+
+    fn sync(
+        &mut self,
+        ctx: &egui::Context,
+        add_btn_rect: Option<egui::Rect>,
+        dropzone_rect: Option<egui::Rect>,
+        enabled: bool,
+    ) {
+        let metrics = canvas_metrics(ctx);
+        sync_target(&mut self.button, add_btn_rect, enabled, metrics.as_ref());
+        sync_target(&mut self.dropzone, dropzone_rect, enabled, metrics.as_ref());
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Drop for WebFileOverlay {
+    fn drop(&mut self) {
+        use wasm_bindgen::JsCast;
+
+        let stop_fn = self.stop_drop_cb.as_ref().unchecked_ref();
+        for target in [&self.button, &self.dropzone] {
+            target.input.set_onchange(None);
+            target
+                .input
+                .remove_event_listener_with_callback("drop", stop_fn)
+                .ok();
+            target.label.remove();
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+struct CanvasMetrics {
+    offset_x: f64,
+    offset_y: f64,
+    screen_left: f64,
+    screen_top: f64,
+    scale_x: f64,
+    scale_y: f64,
+}
+
+#[cfg(target_arch = "wasm32")]
+fn canvas_metrics(ctx: &egui::Context) -> Option<CanvasMetrics> {
+    let window = web_sys::window()?;
+    let document = window.document()?;
+    let body = document.body()?;
+    let canvas = document.get_element_by_id("the_canvas_id")?;
+
+    let br = body.get_bounding_client_rect();
+    let cr = canvas.get_bounding_client_rect();
+    let screen = ctx.screen_rect();
+    if screen.width() <= 0.0 || screen.height() <= 0.0 || cr.width() <= 0.0 || cr.height() <= 0.0 {
+        return None;
+    }
+
+    Some(CanvasMetrics {
+        offset_x: cr.left() - br.left(),
+        offset_y: cr.top() - br.top(),
+        screen_left: screen.left() as f64,
+        screen_top: screen.top() as f64,
+        scale_x: cr.width() / screen.width() as f64,
+        scale_y: cr.height() / screen.height() as f64,
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn sync_target(
+    target: &mut FileInputTarget,
+    rect: Option<egui::Rect>,
+    enabled: bool,
+    metrics: Option<&CanvasMetrics>,
+) {
+    let next = match (rect, metrics, enabled) {
+        (Some(r), Some(m), true) if r.width() > 0.0 && r.height() > 0.0 => OverlayGeom {
+            visible: true,
+            left_px10: ((m.offset_x + (r.left() as f64 - m.screen_left) * m.scale_x) * 10.0).round()
+                as i32,
+            top_px10: ((m.offset_y + (r.top() as f64 - m.screen_top) * m.scale_y) * 10.0).round()
+                as i32,
+            width_px10: (r.width() as f64 * m.scale_x * 10.0).round() as i32,
+            height_px10: (r.height() as f64 * m.scale_y * 10.0).round() as i32,
+        },
+        _ => OverlayGeom::default(),
+    };
+
+    if next == target.last_geom {
+        return;
+    }
+    target.last_geom = next;
+
+    let style = target.label.style();
+    if next.visible {
+        target.input.set_disabled(false);
+        style.set_property("display", "block").ok();
+        style.set_property("pointer-events", "auto").ok();
+        style
+            .set_property("left", &format!("{:.1}px", next.left_px10 as f64 / 10.0))
+            .ok();
+        style
+            .set_property("top", &format!("{:.1}px", next.top_px10 as f64 / 10.0))
+            .ok();
+        style
+            .set_property("width", &format!("{:.1}px", next.width_px10 as f64 / 10.0))
+            .ok();
+        style
+            .set_property(
+                "height",
+                &format!("{:.1}px", next.height_px10 as f64 / 10.0),
+            )
+            .ok();
+    } else {
+        target.input.set_disabled(true);
+        style.set_property("display", "none").ok();
+        style.set_property("pointer-events", "none").ok();
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn create_file_input_target(
+    document: &web_sys::Document,
+    body: &web_sys::HtmlElement,
+    aria_label: &str,
+    ctx: &egui::Context,
+    tx: &std::sync::mpsc::Sender<WebFileEvent>,
+    stop_drop_cb: &wasm_bindgen::closure::Closure<dyn FnMut(web_sys::Event)>,
+    change_cbs: &mut Vec<wasm_bindgen::closure::Closure<dyn FnMut(web_sys::Event)>>,
+) -> Result<FileInputTarget, wasm_bindgen::JsValue> {
+    use wasm_bindgen::closure::Closure;
+    use wasm_bindgen::JsCast;
+    let label: web_sys::HtmlLabelElement = document.create_element("label")?.dyn_into()?;
+    let lstyle = label.style();
+    lstyle.set_property("position", "absolute")?;
+    lstyle.set_property("z-index", "10")?;
+    lstyle.set_property("display", "none")?;
+    lstyle.set_property("margin", "0")?;
+    lstyle.set_property("padding", "0")?;
+    lstyle.set_property("border", "0")?;
+    lstyle.set_property("background", "transparent")?;
+    lstyle.set_property("cursor", "pointer")?;
+    lstyle.set_property("overflow", "hidden")?;
+    lstyle.set_property("box-sizing", "border-box")?;
+    lstyle.set_property("touch-action", "manipulation")?;
+    lstyle.set_property("-webkit-tap-highlight-color", "transparent")?;
+    lstyle.set_property("pointer-events", "none")?;
+
+    let input: web_sys::HtmlInputElement = document.create_element("input")?.dyn_into()?;
+    input.set_type("file");
+    input.set_multiple(true);
+    input.set_accept(WEB_FILE_ACCEPT);
+    input.set_disabled(true);
+    input.set_attribute("aria-label", aria_label)?;
+    input.set_attribute("tabindex", "-1")?;
+
+    // Use opacity: 0 (not display: none) so iOS Safari and mobile WebViews open the
+    // picker directly from the user's real tap without needing a synthetic .click().
+    let istyle = input.style();
+    istyle.set_property("position", "absolute")?;
+    istyle.set_property("top", "0")?;
+    istyle.set_property("left", "0")?;
+    istyle.set_property("width", "100%")?;
+    istyle.set_property("height", "100%")?;
+    istyle.set_property("opacity", "0")?;
+    istyle.set_property("margin", "0")?;
+    istyle.set_property("padding", "0")?;
+    istyle.set_property("border", "0")?;
+    istyle.set_property("background", "transparent")?;
+    istyle.set_property("font-size", "16px")?;
+    istyle.set_property("cursor", "pointer")?;
+    istyle.set_property("overflow", "hidden")?;
+    istyle.set_property("box-sizing", "border-box")?;
+    istyle.set_property("touch-action", "manipulation")?;
+    istyle.set_property("-webkit-tap-highlight-color", "transparent")?;
+    istyle.set_property("-webkit-appearance", "none")?;
+    istyle.set_property("appearance", "none")?;
+
+    input.add_event_listener_with_callback("drop", stop_drop_cb.as_ref().unchecked_ref())?;
+
+    let input_for_cb = input.clone();
+    let tx = tx.clone();
+    let ctx = ctx.clone();
+    let change_cb = Closure::wrap(Box::new(move |_ev: web_sys::Event| {
+        let Some(file_list) = input_for_cb.files() else {
+            return;
+        };
+        let mut selected = Vec::with_capacity(file_list.length() as usize);
+        for i in 0..file_list.length() {
+            if let Some(file) = file_list.get(i) {
+                selected.push(file);
+            }
+        }
+        // Reset immediately so the same file can be selected again later.
+        input_for_cb.set_value("");
+        if selected.is_empty() {
+            return;
+        }
+
+        let _ = tx.send(WebFileEvent::Loading(selected.len()));
+        ctx.request_repaint();
+
+        let tx = tx.clone();
+        let ctx = ctx.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            let mut files = Vec::with_capacity(selected.len());
+            let mut failed = 0usize;
+            for file in selected {
+                let raw_name = file.name();
+                let mime = file.type_();
+                let name = file_name_with_mime_fallback(raw_name, &mime);
+                match read_web_file_bytes(&file).await {
+                    Ok(bytes) => files.push((name, bytes)),
+                    Err(_) => failed += 1,
+                }
+            }
+            let _ = tx.send(WebFileEvent::Loaded { files, failed });
+            ctx.request_repaint();
+        });
+    }) as Box<dyn FnMut(web_sys::Event)>);
+
+    input.set_onchange(Some(change_cb.as_ref().unchecked_ref()));
+    change_cbs.push(change_cb);
+
+    label.append_child(&input)?;
+    body.append_child(&label)?;
+
+    Ok(FileInputTarget {
+        label,
+        input,
+        last_geom: OverlayGeom::default(),
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn read_web_file_bytes(file: &web_sys::File) -> Result<Vec<u8>, wasm_bindgen::JsValue> {
+    use wasm_bindgen::JsCast;
+
+    let promise = file.array_buffer();
+    let js_value = wasm_bindgen_futures::JsFuture::from(promise).await?;
+    let buffer: js_sys::ArrayBuffer = js_value.dyn_into()?;
+    Ok(js_sys::Uint8Array::new(&buffer).to_vec())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn file_name_with_mime_fallback(name: String, mime: &str) -> String {
+    if is_supported_name(&name) {
+        return name;
+    }
+    let mime_lower = mime.to_lowercase();
+    let ext = match mime_lower.as_str() {
+        "application/pdf" => Some("pdf"),
+        "image/jpeg" | "image/jpg" => Some("jpg"),
+        "image/png" => Some("png"),
+        "image/gif" => Some("gif"),
+        "image/bmp" | "image/x-ms-bmp" => Some("bmp"),
+        "image/tiff" => Some("tiff"),
+        "image/webp" => Some("webp"),
+        _ => None,
+    };
+    match ext {
+        Some(ext) if name.is_empty() => format!("file.{ext}"),
+        Some(ext) => format!("{name}.{ext}"),
+        None => name,
+    }
 }

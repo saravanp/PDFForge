@@ -21,7 +21,6 @@ eframe = { version = "0.28", default-features = false, features = [
 ] }
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
-rfd = "0.18"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "bmp", "tiff", "webp"] }
 lopdf = "0.33"
 anyhow = "1"
@@ -29,11 +28,30 @@ anyhow = "1"
 # native:
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 env_logger = "0.11"
+rfd = "0.18"
 
 # web:
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen-futures = "0.4"
-web-sys = { version = "0.3", features = ["Window", "Navigator", "Document", "HtmlAnchorElement", "Blob", "BlobPropertyBag", "Url"] }
+web-sys = { version = "0.3", features = [
+    "Window",
+    "Navigator",
+    "Document",
+    "Element",
+    "HtmlElement",
+    "HtmlAnchorElement",
+    "HtmlInputElement",
+    "HtmlLabelElement",
+    "DomRect",
+    "CssStyleDeclaration",
+    "Event",
+    "EventTarget",
+    "File",
+    "FileList",
+    "Blob",
+    "BlobPropertyBag",
+    "Url",
+] }
 js-sys = "0.3"
 wasm-bindgen = "0.2"
 console_error_panic_hook = "0.1"

@@ -1,4 +1,4 @@
-var cacheName = 'pdfforge-pwa-v4';
+var cacheName = 'pdfforge-pwa-v5';
 var filesToCache = [
   './',
   './index.html',

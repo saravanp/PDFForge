@@ -1,0 +1,6 @@
+{
+  "agentMode": "accept-edits",
+  "toolPermission": "proceed-in-sandbox",
+  "enableTerminalSandbox": true,
+  "allowNonWorkspaceAccess": false
+}

@@ -15,10 +15,6 @@ RUN apt-get update \
        bubblewrap \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Google Antigravity CLI (agy) — binary goes into ~/.local/bin
-RUN curl -fsSL https://antigravity.google/cli/install.sh | bash
-ENV PATH="${HOME}/.local/bin:${PATH}"
-
 # Install uv (Python)
 ENV UV_INSTALL_DIR="/root/.local"
 RUN curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -44,12 +40,7 @@ RUN curl -fsSL https://opencode.ai/install | bash
 # Install OpenAI Codex CLI
 RUN CODEX_NON_INTERACTIVE=1 curl -fsSL https://chatgpt.com/codex/install.sh | sh
 
-# Install Claude Code CLI
-RUN curl -fsSL https://claude.ai/install.sh | bash
-
 # Agent CLI defaults. These settings are baked into the container user's home.
-RUN mkdir -p /root/.codex /root/.gemini/antigravity-cli /root/.claude /root/.config/opencode
+RUN mkdir -p /root/.codex /root/.config/opencode
 COPY .devcontainer/config/codex-config.toml /root/.codex/config.toml
-COPY .devcontainer/config/agy-settings.json /root/.gemini/antigravity-cli/settings.json
-COPY .devcontainer/config/claude-settings.json /root/.claude/settings.json
 COPY .devcontainer/config/opencode.json /root/.config/opencode/opencode.json

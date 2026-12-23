@@ -1,5 +1,6 @@
 {
   "name": "Sandbox",
+  "runArgs": ["--security-opt", "seccomp=unconfined"],
   "build": {
     "dockerfile": "Dockerfile",
     "context": ".."

@@ -1,12 +1,9 @@
 {
   "permissions": {
-    "defaultMode": "acceptEdits",
-    "allow": ["Bash(*)"]
+    "defaultMode": "bypassPermissions",
+    "skipDangerousModePermissionPrompt": true
   },
   "sandbox": {
-    "enabled": true,
-    "failIfUnavailable": true,
-    "autoAllowBashIfSandboxed": true,
-    "allowUnsandboxedCommands": false
+    "enabled": false
   }
 }
